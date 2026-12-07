@@ -7,6 +7,8 @@ const origin = new URL(process.env.CLIENT_URL || "http://localhost:5173").origin
 const fixtureUserIds = [];
 const sessionCookies = [];
 let testFailure;
+let locationFixture;
+let fixtureLocalityName;
 
 function verify(condition, label) {
   if (!condition) throw new Error(`Phase 5 verification failed: ${label}.`);
@@ -63,7 +65,7 @@ async function api(path, { method = "GET", cookie, body, expectedStatus = 200, l
   return payload;
 }
 
-function propertyPayload(title, amenities) {
+function propertyPayload(title, amenities, { useLocationIds = false, locality = null } = {}) {
   return {
     title,
     description: "Temporary Phase 5 verification listing.",
@@ -80,10 +82,15 @@ function propertyPayload(title, amenities) {
     floorNumber: 2,
     totalFloors: 5,
     address: "Temporary verification address",
-    locality: "Verification locality",
+    locality,
     city: "Pune",
     district: "Pune",
     state: "Maharashtra",
+    ...(useLocationIds ? {
+      stateId: locationFixture.stateId,
+      districtId: locationFixture.districtId,
+      cityId: locationFixture.cityId,
+    } : {}),
     postalCode: "411001",
     latitude: 18.5204,
     longitude: 73.8567,
@@ -98,6 +105,26 @@ async function run() {
 
   const { rows: amenityRows } = await pool.query("SELECT id FROM amenities ORDER BY name LIMIT 1");
   const amenityIds = amenityRows.map((row) => row.id);
+  const { rows: locationRows } = await pool.query(
+    `SELECT state.id AS "stateId", district.id AS "districtId",
+            city.id AS "cityId"
+     FROM location_cities city
+     JOIN location_states state ON state.id = city.state_id
+     JOIN location_districts district ON district.id = city.district_id
+     WHERE state.name = 'Maharashtra'
+       AND district.name = 'Pune'
+       AND city.normalized_name = 'pune'`,
+  );
+  verify(locationRows.length === 1, "normalized Pune location fixture is unique");
+  locationFixture = locationRows[0];
+  const { rows: otherDistricts } = await pool.query(
+    `SELECT id FROM location_districts
+     WHERE state_id <> $1
+     ORDER BY id
+     LIMIT 1`,
+    [locationFixture.stateId],
+  );
+  verify(Boolean(otherDistricts[0]), "mismatched district fixture is available");
   const owner = await createFixture("owner");
   const otherOwner = await createFixture("owner");
   const customer = await createFixture("customer");
@@ -130,6 +157,16 @@ async function run() {
     expectedStatus: 400,
     label: "negative property price rejected",
   });
+  const invalidLocation = propertyPayload("Phase 5 invalid location", amenityIds, { useLocationIds: true });
+  invalidLocation.districtId = otherDistricts[0].id;
+  const invalidLocationResponse = await api("/api/owner/properties", {
+    method: "POST",
+    cookie: owner.cookie,
+    body: invalidLocation,
+    expectedStatus: 400,
+    label: "city and district from different states rejected",
+  });
+  verify(invalidLocationResponse.error?.code === "INVALID_LOCATION", "location mismatch has an explicit error");
 
   const suffix = randomUUID().slice(0, 8);
   const first = await api("/api/owner/properties", {
@@ -143,12 +180,24 @@ async function run() {
   const second = await api("/api/owner/properties", {
     method: "POST",
     cookie: owner.cookie,
-    body: propertyPayload(`Phase 5 verification ${suffix} B`, amenityIds),
+    body: propertyPayload(`Phase 5 verification ${suffix} B`, amenityIds, {
+      useLocationIds: true,
+      locality: `Phase5 test locality ${suffix}`,
+    }),
     expectedStatus: 201,
     label: "owner creates another pending property",
   });
   const secondProperty = second.property;
   verify(firstProperty.propertyStatus === "pending" && secondProperty.propertyStatus === "pending", "new listings require review");
+  fixtureLocalityName = secondProperty.locality;
+  verify(
+    secondProperty.stateId === locationFixture.stateId
+      && secondProperty.districtId === locationFixture.districtId
+      && secondProperty.cityId === locationFixture.cityId
+      && secondProperty.localityId
+      && secondProperty.locality === fixtureLocalityName,
+    "owner property stores validated hierarchy and a manually entered locality",
+  );
 
   const ownList = await api("/api/owner/properties", { cookie: owner.cookie, label: "owner lists properties" });
   verify(ownList.properties.some((property) => property.id === firstProperty.id), "owner sees own property");
@@ -292,6 +341,19 @@ try {
     try {
       const fixtureIds = fixtureUserIds;
       await pool.query("DELETE FROM properties WHERE owner_id = ANY($1::uuid[])", [fixtureIds]);
+      if (fixtureLocalityName && locationFixture) {
+        await pool.query(
+          `DELETE FROM location_localities locality
+           WHERE locality.city_id = $1
+             AND locality.name = $2
+             AND locality.source = 'owner'
+             AND NOT EXISTS (
+               SELECT 1 FROM properties property
+               WHERE property.location_locality_id = locality.id
+             )`,
+          [locationFixture.cityId, fixtureLocalityName],
+        );
+      }
       await pool.query("DELETE FROM sessions WHERE sess ->> 'userId' = ANY($1::text[])", [fixtureIds]);
       await pool.query("DELETE FROM users WHERE id = ANY($1::uuid[])", [fixtureIds]);
       const { rowCount } = await pool.query("SELECT id FROM users WHERE id = ANY($1::uuid[])", [fixtureIds]);

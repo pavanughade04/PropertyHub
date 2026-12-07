@@ -142,12 +142,27 @@ function verify(condition, label) {
 }
 
 async function insertProperty(client, record, adminId) {
+  const { rows: locations } = await client.query(
+    `SELECT city.id
+     FROM location_cities city
+     JOIN location_states state ON state.id = city.state_id
+     LEFT JOIN location_districts district ON district.id = city.district_id
+     WHERE state.normalized_name = lower(btrim($1))
+       AND city.normalized_name = lower(btrim($2))
+     ORDER BY CASE WHEN lower(btrim($3)) = district.normalized_name THEN 0 ELSE 1 END,
+              city.population DESC
+     LIMIT 1`,
+    [record.state, record.city, record.district],
+  );
+  if (!locations[0]) {
+    throw new Error(`Phase 6 verification failed: no normalized location for ${record.city}, ${record.state}.`);
+  }
   const { rows } = await client.query(
     `INSERT INTO properties (
        owner_id, title, slug, description, property_purpose, property_type,
        price, bedrooms, bathrooms, area, area_unit, furnishing_status,
        address, locality, city, district, state, postal_code, property_status,
-       reviewed_by, reviewed_at, created_at, updated_at
+       reviewed_by, reviewed_at, created_at, updated_at, location_city_id
      )
      VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
@@ -155,7 +170,8 @@ async function insertProperty(client, record, adminId) {
        CASE WHEN $18::varchar(16) IN ('approved', 'active', 'rejected') THEN $19::uuid END,
        CASE WHEN $18::varchar(16) IN ('approved', 'active', 'rejected') THEN NOW() END,
        NOW() - ($20 * INTERVAL '1 hour'),
-       NOW() - ($20 * INTERVAL '1 hour')
+       NOW() - ($20 * INTERVAL '1 hour'),
+       $21
      )
      RETURNING id`,
     [
@@ -179,6 +195,7 @@ async function insertProperty(client, record, adminId) {
       record.status,
       adminId,
       record.ageHours,
+      locations[0].id,
     ],
   );
   const propertyId = rows[0].id;
@@ -241,7 +258,7 @@ async function expectSearch(params, expectedKeys, label) {
 }
 
 async function expectSearchIncludes(params, expectedKey, label) {
-  const result = await search(params);
+  const result = await search({ ...params, limit: 48, sort_by: "newest" });
   verify(result.status === 200 && result.payload.success === true, `${label} returns HTTP 200`);
   verify(ids(result).includes(propertyIdsByKey[expectedKey]), `${label} includes the expected record`);
 }
@@ -271,6 +288,17 @@ async function run() {
       [["parking", "lift", "gym", "water-supply"]],
     );
     verify(amenities.length === 4, "search amenity fixtures available");
+    const { rows: puneLocations } = await client.query(
+      `SELECT state.id AS "stateId", district.id AS "districtId",
+              city.id AS "cityId"
+       FROM location_cities city
+       JOIN location_states state ON state.id = city.state_id
+       JOIN location_districts district ON district.id = city.district_id
+       WHERE state.name = 'Maharashtra'
+         AND district.name = 'Pune'
+         AND city.normalized_name = 'pune'`,
+    );
+    verify(puneLocations.length === 1, "normalized Pune search location is unique");
 
     for (const record of records) {
       propertyIdsByKey[record.key] = await insertProperty(client, record, admins[0].id);
@@ -289,6 +317,17 @@ async function run() {
     await expectSearch({ state: "telangana" }, ["c"], "state filter");
     await expectSearch({ district: "rang" }, ["c"], "district filter");
     await expectSearch({ locality: "bandra" }, ["b"], "locality filter");
+    await expectSearch({ state_id: puneLocations[0].stateId }, ["a", "b", "d"], "normalized state ID filter");
+    await expectSearch({ district_id: puneLocations[0].districtId }, ["a"], "normalized district ID filter");
+    await expectSearch({ city_id: puneLocations[0].cityId }, ["a"], "normalized city ID filter");
+    await expectSearch({
+      city_id: puneLocations[0].cityId,
+      purpose: "sale",
+      type: "apartment",
+      min_price: 10000000,
+      max_price: 13000000,
+      amenities: ["parking", "lift"],
+    }, ["a"], "normalized location with combined property filters");
     await expectSearch({ postal_code: "5000" }, ["c"], "postal code filter");
     await expectSearch({ q: "coastal flat" }, ["b"], "title search");
     await expectSearch({ q: "lotus garden." }, ["a"], "description search");

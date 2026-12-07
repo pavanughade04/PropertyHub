@@ -9,6 +9,10 @@
     "db:check": "node utils/checkDatabase.js",
     "db:migrate": "node utils/migrate.js",
     "db:seed:amenities": "node scripts/seedAmenities.js",
+    "db:seed:demo-properties": "node scripts/seedDemoProperties.js",
+    "db:verify:india-demo-properties": "node scripts/verifyIndiaDemoProperties.js",
+    "db:seed:india-locations": "node scripts/seedIndiaLocations.js",
+    "db:verify:india-locations": "node scripts/verifyIndiaLocations.js",
     "db:verify:phase4": "node scripts/verifyPhase4.js",
     "db:verify:phase5": "node scripts/verifyPhase5.js",
     "db:verify:phase6": "node scripts/verifyPhase6.js",
@@ -28,6 +32,7 @@
     "express-rate-limit": "^8.7.5",
     "express-session": "^1.19.0",
     "express-validator": "^7.3.2",
+    "fflate": "^0.8.4",
     "helmet": "^8.3.0",
     "pg": "^8.16.3"
   },

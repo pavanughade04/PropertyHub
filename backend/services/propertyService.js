@@ -1,5 +1,6 @@
 import { pool } from "../config/db.js";
 import { randomUUID } from "node:crypto";
+import { demoOwnerEmail } from "../utils/demoOwner.js";
 
 const maxImagesPerProperty = 12;
 
@@ -18,8 +19,12 @@ const detailQuery = `
          p.balconies, p.area, p.area_unit, p.furnishing_status, p.parking_spaces,
          p.floor_number, p.total_floors, p.address, p.locality, p.city, p.district,
          p.state, p.postal_code, p.country, p.latitude, p.longitude,
+         p.location_city_id, p.location_locality_id,
+         location_state.id AS location_state_id,
+         location_district.id AS location_district_id,
          p.property_status, p.rejection_reason, p.reviewed_by, p.reviewed_at,
          p.created_at, p.updated_at, owner.full_name AS owner_full_name,
+         owner.email AS owner_email,
          COALESCE((
            SELECT json_agg(
              json_build_object(
@@ -52,6 +57,9 @@ const detailQuery = `
          ), '[]'::json) AS amenities
   FROM properties p
   JOIN users owner ON owner.id = p.owner_id
+  LEFT JOIN location_cities location_city ON location_city.id = p.location_city_id
+  LEFT JOIN location_states location_state ON location_state.id = location_city.state_id
+  LEFT JOIN location_districts location_district ON location_district.id = location_city.district_id
 `;
 
 function serializeImage(image, { publicView = false } = {}) {
@@ -85,12 +93,17 @@ function serializeProperty(row, { publicView = false } = {}) {
     state: row.state,
     postalCode: row.postal_code,
     country: row.country,
+    stateId: row.location_state_id,
+    districtId: row.location_district_id,
+    cityId: row.location_city_id,
+    localityId: row.location_locality_id,
     latitude: row.latitude,
     longitude: row.longitude,
     propertyStatus: row.property_status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     owner: { fullName: row.owner_full_name },
+    isDemo: row.owner_email?.toLowerCase() === demoOwnerEmail,
     images: (row.images ?? []).map((image) => serializeImage(image, { publicView })),
     amenities: row.amenities ?? [],
   };
@@ -162,6 +175,146 @@ async function ensureAmenitiesExist(client, amenityIds) {
   }
 }
 
+async function resolvePropertyLocation(client, data) {
+  let city;
+  if (data.cityId && data.stateId) {
+    const { rows } = await client.query(
+      `SELECT city.id, city.name, city.state_id, city.district_id,
+              state.name AS state_name, district.name AS district_name
+       FROM location_cities city
+       JOIN location_states state ON state.id = city.state_id
+       LEFT JOIN location_districts district ON district.id = city.district_id
+       WHERE city.id = $1
+         AND city.state_id = $2
+         AND city.district_id IS NOT DISTINCT FROM $3::bigint`,
+      [data.cityId, data.stateId, data.districtId ?? null],
+    );
+    city = rows[0];
+  } else {
+    const { rows: stateRows } = await client.query(
+      `SELECT id
+       FROM location_states
+       WHERE normalized_name = lower(btrim($1))
+          OR EXISTS (
+            SELECT 1 FROM unnest(alternate_names) AS alternate_name
+            WHERE lower(alternate_name) = lower(btrim($1))
+          )
+       LIMIT 2`,
+      [data.state],
+    );
+    if (stateRows.length !== 1) {
+      throw new PropertyError(400, "INVALID_LOCATION", "Choose a valid Indian state or union territory.");
+    }
+
+    let districtId = data.districtId ?? null;
+    if (districtId) {
+      const { rows: districts } = await client.query(
+        "SELECT id FROM location_districts WHERE id = $1 AND state_id = $2",
+        [districtId, stateRows[0].id],
+      );
+      if (!districts[0]) {
+        throw new PropertyError(400, "INVALID_LOCATION", "Choose a district within the selected state.");
+      }
+    } else if (data.district?.trim()) {
+      const { rows: districts } = await client.query(
+        `SELECT id
+         FROM location_districts
+         WHERE state_id = $1
+           AND (
+             normalized_name = lower(btrim($2))
+             OR EXISTS (
+               SELECT 1 FROM unnest(alternate_names) AS alternate_name
+               WHERE lower(alternate_name) = lower(btrim($2))
+             )
+           )
+         LIMIT 2`,
+        [stateRows[0].id, data.district],
+      );
+      if (districts.length !== 1) {
+        throw new PropertyError(400, "INVALID_LOCATION", "Choose a valid district within the selected state.");
+      }
+      districtId = districts[0].id;
+    }
+
+    const values = [stateRows[0].id, data.city];
+    let districtClause = "";
+    if (districtId) {
+      values.push(districtId);
+      districtClause = `AND city.district_id = $${values.length}`;
+    }
+    const { rows: cityRows } = await client.query(
+      `SELECT city.id, city.name, city.state_id, city.district_id,
+              state.name AS state_name, district.name AS district_name
+       FROM location_cities city
+       JOIN location_states state ON state.id = city.state_id
+       LEFT JOIN location_districts district ON district.id = city.district_id
+       WHERE city.state_id = $1
+         ${districtClause}
+         AND (
+           city.normalized_name = lower(btrim($2))
+           OR lower(city.ascii_name) = lower(btrim($2))
+           OR EXISTS (
+             SELECT 1 FROM unnest(city.alternate_names) AS alternate_name
+             WHERE lower(alternate_name) = lower(btrim($2))
+           )
+         )
+       LIMIT 2`,
+      values,
+    );
+    city = cityRows.length === 1 ? cityRows[0] : null;
+  }
+
+  if (!city) {
+    throw new PropertyError(400, "INVALID_LOCATION", "Choose a city that belongs to the selected state and district.");
+  }
+
+  let localityId = null;
+  let localityName = data.locality?.trim() || null;
+  if (data.localityId) {
+    const { rows: localityRows } = await client.query(
+      `SELECT id, name
+       FROM location_localities
+       WHERE id = $1 AND city_id = $2`,
+      [data.localityId, city.id],
+    );
+    if (!localityRows[0]) {
+      throw new PropertyError(400, "INVALID_LOCATION", "Choose a locality within the selected city.");
+    }
+    localityId = localityRows[0].id;
+    localityName = localityRows[0].name;
+  } else if (localityName) {
+    const asciiName = localityName
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^\x20-\x7e]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim() || localityName;
+    const { rows } = await client.query(
+      `INSERT INTO location_localities (
+         state_id, district_id, city_id, name, ascii_name, source
+       )
+       VALUES ($1, $2, $3, $4, $5, 'owner')
+       ON CONFLICT (city_id, normalized_name) WHERE city_id IS NOT NULL
+       DO UPDATE SET updated_at = NOW()
+       RETURNING id, name`,
+      [city.state_id, city.district_id, city.id, localityName, asciiName],
+    );
+    localityId = rows[0].id;
+    localityName = rows[0].name;
+  }
+
+  return {
+    cityId: city.id,
+    districtId: city.district_id,
+    stateId: city.state_id,
+    localityId,
+    cityName: city.name,
+    districtName: city.district_name,
+    stateName: city.state_name,
+    localityName,
+  };
+}
+
 async function setPropertyAmenities(client, propertyId, amenityIds) {
   await client.query("DELETE FROM property_amenities WHERE property_id = $1", [propertyId]);
   if (amenityIds.length > 0) {
@@ -206,17 +359,18 @@ async function markForReview(client, propertyId) {
   );
 }
 
-async function insertProperty(client, ownerId, data, slug) {
+async function insertProperty(client, ownerId, data, slug, location) {
   const { rows } = await client.query(
     `INSERT INTO properties (
        owner_id, title, slug, description, property_purpose, property_type, price,
        bedrooms, bathrooms, balconies, area, area_unit, furnishing_status,
        parking_spaces, floor_number, total_floors, address, locality, city,
-       district, state, postal_code, latitude, longitude, property_status
+       district, state, postal_code, latitude, longitude, property_status,
+       location_city_id, location_locality_id
      )
      VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-       $16, $17, $18, $19, $20, $21, $22, $23, $24, 'pending'
+       $16, $17, $18, $19, $20, $21, $22, $23, $24, 'pending', $25, $26
      )
      RETURNING id`,
     [
@@ -237,13 +391,15 @@ async function insertProperty(client, ownerId, data, slug) {
       data.floorNumber,
       data.totalFloors,
       data.address,
-      data.locality,
-      data.city,
-      data.district,
-      data.state,
+      location.localityName,
+      location.cityName,
+      location.districtName,
+      location.stateName,
       data.postalCode,
       data.latitude,
       data.longitude,
+      location.cityId,
+      location.localityId,
     ],
   );
   return rows[0].id;
@@ -278,8 +434,9 @@ export async function getOwnerProperty(ownerId, propertyId) {
 export async function createOwnerProperty(ownerId, data) {
   return withTransaction(async (client) => {
     await ensureAmenitiesExist(client, data.amenities);
+    const location = await resolvePropertyLocation(client, data);
     const slug = await createUniqueSlug(client, data.title);
-    const propertyId = await insertProperty(client, ownerId, data, slug);
+    const propertyId = await insertProperty(client, ownerId, data, slug, location);
     await setPropertyAmenities(client, propertyId, data.amenities);
     return getDetail(client, "p.id = $1", [propertyId]);
   });
@@ -289,6 +446,7 @@ export async function updateOwnerProperty(ownerId, propertyId, data) {
   return withTransaction(async (client) => {
     await lockOwnedProperty(client, ownerId, propertyId);
     await ensureAmenitiesExist(client, data.amenities);
+    const location = await resolvePropertyLocation(client, data);
     await client.query(
       `UPDATE properties
        SET title = $1,
@@ -313,12 +471,14 @@ export async function updateOwnerProperty(ownerId, propertyId, data) {
            postal_code = $20,
            latitude = $21,
            longitude = $22,
+           location_city_id = $23,
+           location_locality_id = $24,
            property_status = 'pending',
            rejection_reason = NULL,
            reviewed_by = NULL,
            reviewed_at = NULL,
            updated_at = NOW()
-       WHERE id = $23 AND owner_id = $24`,
+       WHERE id = $25 AND owner_id = $26`,
       [
         data.title,
         data.description || null,
@@ -335,13 +495,15 @@ export async function updateOwnerProperty(ownerId, propertyId, data) {
         data.floorNumber,
         data.totalFloors,
         data.address,
-        data.locality,
-        data.city,
-        data.district,
-        data.state,
+        location.localityName,
+        location.cityName,
+        location.districtName,
+        location.stateName,
         data.postalCode,
         data.latitude,
         data.longitude,
+        location.cityId,
+        location.localityId,
         propertyId,
         ownerId,
       ],

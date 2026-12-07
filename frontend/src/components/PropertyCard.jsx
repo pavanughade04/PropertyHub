@@ -33,7 +33,9 @@ export default function PropertyCard({ property, onDetails, onFavoriteChange, in
         {propertyImage ? (
           <img src={propertyImage} alt={imageAlt} loading="lazy" referrerPolicy={isPublicListing ? "no-referrer" : undefined} />
         ) : <div className="property-image-placeholder" aria-label="No property image available">Image coming soon</div>}
-        {!isPublicListing && <span className="demo-pill">Sample listing</span>}
+        {(!isPublicListing || property.isDemo) && (
+          <span className="demo-pill">{property.isDemo ? "Illustrative demo" : "Sample listing"}</span>
+        )}
         <span className={`transaction-pill transaction-${transaction}`}>
           {transaction === "buy" ? "For sale" : transaction === "rent" ? "For rent" : "Commercial"}
         </span>

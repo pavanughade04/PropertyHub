@@ -10,7 +10,8 @@ const propertyFields = new Set([
   "title", "description", "propertyPurpose", "propertyType", "price",
   "bedrooms", "bathrooms", "balconies", "area", "areaUnit", "furnishingStatus",
   "parkingSpaces", "floorNumber", "totalFloors", "address", "locality",
-  "city", "district", "state", "postalCode", "latitude", "longitude", "amenities",
+  "city", "district", "state", "stateId", "districtId", "cityId", "localityId",
+  "postalCode", "latitude", "longitude", "amenities",
 ]);
 
 function rejectUnknownFields(allowedFields) {
@@ -47,6 +48,10 @@ const propertyBodyValidators = [
   body("totalFloors").optional({ nullable: true }).isInt({ min: 1, max: 100000 }).withMessage("Total floors must be a positive whole number."),
   body("address").isString().withMessage("Enter the property address.").bail().trim().isLength({ min: 1, max: 1000 }).withMessage("Address must be 1 to 1,000 characters."),
   body("locality").optional({ nullable: true }).isString().withMessage("Enter a valid locality.").bail().trim().isLength({ max: 160 }).withMessage("Locality is too long."),
+  body("stateId").optional().isString().withMessage("Choose a state.").bail().matches(/^[1-9]\d{0,18}$/).withMessage("Choose a valid state."),
+  body("districtId").optional({ nullable: true }).isString().withMessage("Choose a valid district.").bail().matches(/^[1-9]\d{0,18}$/).withMessage("Choose a valid district."),
+  body("cityId").optional().isString().withMessage("Choose a city.").bail().matches(/^[1-9]\d{0,18}$/).withMessage("Choose a valid city."),
+  body("localityId").optional({ nullable: true }).isString().withMessage("Choose a valid locality.").bail().matches(/^[1-9]\d{0,18}$/).withMessage("Choose a valid locality."),
   body("city").isString().withMessage("Enter a city.").bail().trim().isLength({ min: 1, max: 120 }).withMessage("City must be 1 to 120 characters."),
   body("district").optional({ nullable: true }).isString().withMessage("Enter a valid district.").bail().trim().isLength({ max: 120 }).withMessage("District is too long."),
   body("state").isString().withMessage("Enter a state.").bail().trim().isLength({ min: 1, max: 120 }).withMessage("State must be 1 to 120 characters."),
@@ -59,6 +64,9 @@ const propertyBodyValidators = [
     || value.totalFloors === undefined || value.totalFloors === null || value.totalFloors === ""
     || Number(value.floorNumber) <= Number(value.totalFloors)
   )).withMessage("Floor number cannot exceed total floors."),
+  body().custom((value) => (
+    !value || Boolean(value.stateId) === Boolean(value.cityId)
+  )).withMessage("Choose both a state and a city, or provide a matching state and city name."),
   body("amenities").isArray({ max: 40 }).withMessage("Select up to 40 amenities.").bail(),
   body("amenities").custom((values) => Array.isArray(values) && new Set(values).size === values.length).withMessage("Do not select the same amenity more than once."),
   body("amenities.*").isUUID().withMessage("Each amenity must be a valid identifier."),

@@ -23,6 +23,7 @@ const allowedQueryFields = new Set([
   "min_area", "max_area", "area_unit", "furnishing_status", "amenities",
   "sort_by", "sort_order", "page", "limit",
   "location", "transaction", "maxPrice",
+  "state_id", "district_id", "city_id", "locality_id",
 ]);
 const sortModes = [
   "newest", "oldest", "price_low_to_high", "price_high_to_low",
@@ -59,6 +60,12 @@ const nonNegativeNumber = (field, max) => query(field)
   .bail()
   .toFloat();
 
+const locationId = (field) => query(field)
+  .optional()
+  .isString().withMessage(`${field} must be a positive identifier.`)
+  .bail()
+  .matches(/^[1-9]\d{0,18}$/).withMessage(`${field} must be a positive identifier.`);
+
 export const propertySearchValidation = [
   (request, response, next) => {
     const unknownFields = Object.keys(request.query).filter((field) => !allowedQueryFields.has(field));
@@ -77,6 +84,10 @@ export const propertySearchValidation = [
   textFilter("district", 120),
   textFilter("locality", 160),
   textFilter("postal_code", 16),
+  locationId("state_id"),
+  locationId("district_id"),
+  locationId("city_id"),
+  locationId("locality_id"),
   query("purpose").optional().isString().withMessage("purpose must be sale or rent.").bail().trim().toLowerCase().isIn(["sale", "rent"]).withMessage("purpose must be sale or rent."),
   query("transaction").optional().isString().withMessage("transaction must be buy, rent, commercial, or all.").bail().trim().toLowerCase().isIn(["buy", "rent", "commercial", "all"]).withMessage("transaction must be buy, rent, commercial, or all."),
   query("type")
@@ -153,6 +164,10 @@ export const propertySearchValidation = [
       state: values.state,
       district: values.district,
       locality: values.locality,
+      stateId: values.state_id,
+      districtId: values.district_id,
+      cityId: values.city_id,
+      localityId: values.locality_id,
       postalCode: values.postal_code,
       purpose: values.purpose ?? (legacyTransaction === "buy" ? "sale" : legacyTransaction === "rent" ? "rent" : undefined),
       propertyType: values.type ?? (legacyTransaction === "commercial" ? "commercial" : undefined),

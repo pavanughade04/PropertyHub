@@ -1,6 +1,6 @@
 # PropertyHub
 
-PropertyHub is a PERN real-estate platform starter. Phase 1 established the React/Vite frontend, Express API, and PostgreSQL connection; Phase 2 added the premium India-wide demo marketplace; Phase 3 adds PostgreSQL-backed customer, owner, and admin authentication; Phase 4 adds the normalized property marketplace schema; Phase 5 provides owner listing management and private admin review; Phase 6 adds public property search, filtering, sorting, and pagination; Phase 7 adds customer profiles, saved properties, account settings, and recent-view history; Phase 8 adds the owner workspace, listing analytics, availability management, and property inquiries. Home-page showcase cards remain illustrative sample content; discovery results come only from eligible database listings.
+PropertyHub is a PERN real-estate platform starter. Phase 1 established the React/Vite frontend, Express API, and PostgreSQL connection; Phase 2 added the premium India-wide demo marketplace; Phase 3 adds PostgreSQL-backed customer, owner, and admin authentication; Phase 4 adds the normalized property marketplace schema; Phase 5 provides owner listing management and private admin review; Phase 6 adds public property search, filtering, sorting, and pagination; Phase 7 adds customer profiles, saved properties, account settings, and recent-view history; Phase 8 adds the owner workspace, listing analytics, availability management, and property inquiries; Phase 9 adds normalized India location records and location-aware search. Home-page showcase cards remain illustrative sample content; discovery results come only from eligible database listings.
 
 ## Requirements
 
@@ -88,13 +88,56 @@ npm run db:verify:phase5 --prefix backend
 
 It creates uniquely identified temporary owner/customer accounts and listings, exercises role access and property workflows through the API, and removes those fixtures and their sessions in a `finally` cleanup. No test accounts or property listings are intended to remain.
 
-Cloudinary is not configured, so Phase 5 does not upload files or delete remote images. Owners may attach HTTPS image URLs; removing an image record with a Cloudinary public ID is refused until a remote cleanup integration is configured. Deleting a property cascades its database image, amenity-link, and favorite rows but never attempts remote cleanup. No property listings are seeded.
+Cloudinary is not configured, so Phase 5 does not upload files or delete remote images. Owners may attach HTTPS image URLs; removing an image record with a Cloudinary public ID is refused until a remote cleanup integration is configured. Deleting a property cascades its database image, amenity-link, and favorite rows but never attempts remote cleanup. Property listings are not seeded automatically; see the local demo listing seed instructions below.
+
+### Local demo property listings
+
+The database supports 15 property types: `apartment`, `flat`, `house`, `villa`, `plot`, `land`, `commercial`, `office`, `shop`, `warehouse`, `industrial`, `farmhouse`, `studio`, `building`, and `other`. The owner property form and database type constraint use the same set. The homepage's six category cards and showcase listings are illustrative content; marketplace discovery still reads only publicly eligible database listings.
+
+To create an India-wide approved demo marketplace, first apply migrations and seed the amenity lookup rows, then run:
+
+```powershell
+npm run db:migrate --prefix backend
+npm run db:seed:amenities --prefix backend
+npm run db:seed:demo-properties --prefix backend
+npm run db:verify:india-demo-properties --prefix backend
+```
+
+The property seed is restricted to `NODE_ENV=development` and the local `propertyhub` database. It uses the reserved `propertyhub-demo-owner@example.invalid` account and deterministic IDs/slugs, preserves existing records, and inserts only missing listings inside one transaction. Each run verifies at least five approved demo listings in every state/UT and every supported type. On the current 75-listing baseline, that state requirement needs at least 160 additions; one extra Nanded listing supports the requested city-search example, producing 236 total without deleting or rewriting any of the original 75. The script requires an active admin for review metadata and fails safely if a deterministic ID or reserved account conflicts. The generated owner password is never printed; use the local development reset-link command below to set one before signing in.
+
+All seed-generated listings, descriptions, images, prices, and availability are illustrative demo content—not verified real-world properties. Database-backed cards and details identify reserved demo-owner listings as illustrative. The existing homepage showcase remains separately labelled as sample/demo content.
+
+Location IDs are used whenever the imported catalog provides a reliable city relationship. For Andaman and Nicobar Islands, the imported catalog contains no city row; the seed uses the official UT administration's **Sri Vijaya Puram** name and the matching LGD **South Andamans** district as text-only demo location (no fabricated normalized city ID). Where a city has no confidently mapped district, the property retains that district as unavailable rather than guessing. The additional city name was checked against the Andaman and Nicobar Islands Administration site on 7 December 2026: [andamannicobar.gov.in](https://andamannicobar.gov.in/). The South Andaman district portal is [southandaman.nic.in](https://southandaman.nic.in/).
 
 ### Phase 6 public discovery
 
 `GET /api/properties` searches only `approved` and `active` listings. It supports `q` across title, description, city, locality, district, state, and postal code; location fields (`city`, `state`, `district`, `locality`, `postal_code`); purpose/type; price, bedroom, bathroom, area/unit, furnishing, and amenity filters; six sort modes; and bounded pagination (12 by default, 48 maximum). Multiple selected amenities use AND semantics. The response includes `{ success, data: { properties, pagination } }` with primary-image metadata and no private owner fields. Invalid or unknown query parameters return HTTP 400.
 
 The `/properties` page uses the public API, synchronizes filters with the URL, debounces text entry, and provides responsive advanced filters and pagination. Existing property indexes are reused; no Phase 6 migration or additional index was needed.
+
+### Phase 9 India locations
+
+The additive `007_india_locations.sql` migration creates country, state/UT, district, city/town, locality, and source-import tables. Existing property text fields and records are retained; nullable city/locality foreign keys support gradual backfill. `008_location_relationship_checks.sql` enforces that owner-entered localities and property locality references belong to a city. Public `/api/locations` endpoints provide state/district/city/locality lookups and autocomplete. Property search accepts location IDs as well as the existing free-text filters, and still restricts results to `approved` or `active` listings. Owner submissions resolve a city against the selected state/district; manually entered localities are validated and saved under that city.
+
+The repeatable importer is restricted to `NODE_ENV=development` and the local `propertyhub` database. Apply migrations and seed the public datasets with:
+
+```powershell
+npm run db:migrate --prefix backend
+$env:NODE_ENV = "development"
+npm run db:seed:india-locations --prefix backend
+Remove-Item Env:NODE_ENV
+npm run db:verify:india-locations --prefix backend
+```
+
+The imported snapshot contains **28 States, 8 Union Territories, 790 districts, 7,281 populated-place/city records, and 2,643 locality records**. Import runs, source hashes, reported update dates, and record counts are stored in `location_import_runs`; reruns upsert source records and preserve user/property data.
+The verification command is read-only and requires PostgreSQL plus the local backend to be running.
+
+Sources used for the current snapshot:
+
+- Government of India Local Government Directory (LGD), state/UT directory and district lookup: [LGD state/UT directory](https://lgdirectory.gov.in/globalviewstateforcitizen.do) and [LGD district lookup](https://lgdirectory.gov.in/dwr/call/plaincall/lgdDwrDistrictService.getDistrictList.dwr). The directory reported an update date of **6 December 2026** when imported.
+- GeoNames India extract and administrative-code files: [India dump](https://download.geonames.org/export/dump/IN.zip), [admin1 codes](https://download.geonames.org/export/dump/admin1CodesASCII.txt), and [admin2 codes](https://download.geonames.org/export/dump/admin2Codes.txt). The India archive's HTTP `Last-Modified` date was **7 December 2026**; the newest record modification in the extract was **4 December 2026**. GeoNames data is licensed under [CC BY 4.0](https://www.geonames.org/).
+
+Coverage is source-bounded, not exhaustive: GeoNames supplied the listed place-name records, not a complete authoritative India city registry. Eleven candidate GeoNames records lacked a resolvable state and were skipped. **1,657 imported cities and 670 locality records have no confidently matched LGD district.** GeoNames locality points generally do not identify their parent city; those 2,643 records are retained with their known state/district context but are not falsely attached to cities. City-specific locality suggestions are therefore limited to already-associated records, while owners can enter a locality manually for a selected city. The application does not claim complete neighbourhood coverage. LGD remains the source of state/district relationships; city/district matches are only stored when the source names can be conservatively reconciled.
 
 Run the API verification while PostgreSQL and the local backend are running:
 

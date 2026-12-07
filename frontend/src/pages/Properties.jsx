@@ -6,6 +6,7 @@ import {
 import { useLocation, useSearchParams } from "react-router-dom";
 import PropertyCard from "../components/PropertyCard.jsx";
 import PropertyDetailsModal from "../components/PropertyDetailsModal.jsx";
+import LocationAutocomplete from "../components/LocationAutocomplete.jsx";
 import Reveal from "../components/Reveal.jsx";
 import { apiRequest } from "../services/api.js";
 import { buildPropertySearchApiUrl } from "../utils/propertySearchUrl.js";
@@ -16,6 +17,10 @@ const defaultFilters = {
   state: "",
   district: "",
   locality: "",
+  state_id: "",
+  district_id: "",
+  city_id: "",
+  locality_id: "",
   postal_code: "",
   purpose: "",
   type: "",
@@ -100,6 +105,7 @@ function toSearchParams(filters) {
   const simpleKeys = [
     "purpose", "type", "min_price", "max_price", "bedrooms", "bathrooms",
     "min_area", "max_area", "area_unit", "furnishing_status",
+    "state_id", "district_id", "city_id", "locality_id",
   ];
   for (const key of simpleKeys) {
     if (filters[key] !== "") params.set(key, filters[key]);
@@ -156,6 +162,9 @@ export default function Properties() {
   const searchApiUrl = buildPropertySearchApiUrl(location.pathname, searchString);
   const urlFilters = useMemo(() => parseSearchParams(new URLSearchParams(searchString)), [searchString]);
   const [filters, setFilters] = useState(urlFilters);
+  const [locationInput, setLocationInput] = useState(
+    urlFilters.locality || urlFilters.city || urlFilters.district || urlFilters.state,
+  );
   const [properties, setProperties] = useState([]);
   const [pagination, setPagination] = useState(null);
   const [amenities, setAmenities] = useState([]);
@@ -167,6 +176,7 @@ export default function Properties() {
 
   useEffect(() => {
     setFilters(urlFilters);
+    setLocationInput(urlFilters.locality || urlFilters.city || urlFilters.district || urlFilters.state);
   }, [urlFilters]);
 
   useEffect(() => {
@@ -210,7 +220,76 @@ export default function Properties() {
   }, []);
 
   function updateFilter(key, value) {
-    setFilters((current) => ({ ...current, [key]: value, page: "1" }));
+    setFilters((current) => {
+      const next = { ...current, [key]: value, page: "1" };
+      const locationIdKeys = {
+        state: ["state_id", "district_id", "city_id", "locality_id"],
+        district: ["district_id", "city_id", "locality_id"],
+        city: ["city_id", "locality_id"],
+        locality: ["locality_id"],
+      }[key] ?? [];
+      for (const locationIdKey of locationIdKeys) next[locationIdKey] = "";
+      return next;
+    });
+  }
+
+  function updateLocationInput(value) {
+    setLocationInput(value);
+    setFilters((current) => ({
+      ...current,
+      city: value,
+      state: "",
+      district: "",
+      locality: "",
+      state_id: "",
+      district_id: "",
+      city_id: "",
+      locality_id: "",
+      page: "1",
+    }));
+  }
+
+  function selectLocation(locationOption) {
+    setFilters((current) => {
+      const next = {
+        ...current,
+        state: "",
+        district: "",
+        city: "",
+        locality: "",
+        state_id: "",
+        district_id: "",
+        city_id: "",
+        locality_id: "",
+        page: "1",
+      };
+      if (locationOption.type === "state") {
+        next.state = locationOption.name;
+        next.state_id = locationOption.id;
+      } else if (locationOption.type === "district") {
+        next.state = locationOption.stateName;
+        next.district = locationOption.name;
+        next.state_id = locationOption.stateId;
+        next.district_id = locationOption.id;
+      } else if (locationOption.type === "city") {
+        next.state = locationOption.stateName;
+        next.city = locationOption.name;
+        next.state_id = locationOption.stateId;
+        next.city_id = locationOption.id;
+      } else if (locationOption.type === "locality") {
+        next.state = locationOption.stateName;
+        next.city = locationOption.cityName ?? "";
+        next.locality = locationOption.name;
+        next.state_id = locationOption.stateId;
+        next.city_id = locationOption.cityId ?? "";
+        next.locality_id = locationOption.cityId ? locationOption.id : "";
+        if (!locationOption.cityId) {
+          next.district = locationOption.districtName ?? "";
+          next.district_id = locationOption.districtId ?? "";
+        }
+      }
+      return next;
+    });
   }
 
   function handleSubmit(event) {
@@ -269,15 +348,16 @@ export default function Properties() {
                 aria-label="Search title, description, city, locality, district, state or postal code"
               />
             </label>
-            <label>
-              <span><MapPin size={16} /> City</span>
-              <input
-                value={filters.city}
-                onChange={(event) => updateFilter("city", event.target.value)}
-                placeholder="Any Indian city"
-                aria-label="Filter by city"
+            <div className="discovery-location-filter">
+              <span><MapPin size={16} /> Location</span>
+              <LocationAutocomplete
+                ariaLabel="Filter by state, district, city or locality"
+                value={locationInput}
+                onChange={updateLocationInput}
+                onSelect={selectLocation}
+                placeholder="Any Indian location"
               />
-            </label>
+            </div>
             <label>
               <span><SlidersHorizontal size={16} /> Purpose</span>
               <select value={filters.purpose} onChange={(event) => updateFilter("purpose", event.target.value)} aria-label="Property purpose">

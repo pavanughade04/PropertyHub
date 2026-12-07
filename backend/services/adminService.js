@@ -59,7 +59,7 @@ export async function getAdminDashboard() {
              u.full_name AS admin_name
       FROM admin_audit_logs a JOIN users u ON u.id = a.admin_id
       ORDER BY a.created_at DESC, a.id DESC LIMIT 8
-    `).catch(() => ({ rows: [] })),
+    `),
     pool.query(`
       SELECT property_status, COUNT(*)::int AS count
       FROM properties GROUP BY property_status

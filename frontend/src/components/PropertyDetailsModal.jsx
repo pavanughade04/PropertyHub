@@ -18,6 +18,7 @@ export default function PropertyDetailsModal({ property, onClose, onFavoriteChan
   const [inquirySuccess, setInquirySuccess] = useState("");
   const [isSubmittingInquiry, setIsSubmittingInquiry] = useState(false);
   const isPublicListing = property?.propertyPurpose === "sale" || property?.propertyPurpose === "rent";
+  const isDemoListing = isPublicListing && property.isDemo === true;
   const transaction = isPublicListing
     ? property.propertyPurpose === "sale" ? "buy" : "rent"
     : property?.transaction;
@@ -116,8 +117,8 @@ export default function PropertyDetailsModal({ property, onClose, onFavoriteChan
               <img className="modal-image" src={image} alt={imageAlt} referrerPolicy={isPublicListing ? "no-referrer" : undefined} />
             ) : <div className="modal-image property-image-placeholder">No property image available</div>}
             <div className="modal-content">
-              <span className={isPublicListing ? "live-property-pill" : "demo-pill"}>
-                {isPublicListing ? "PropertyHub listing" : "Sample listing · Illustrative only"}
+              <span className={isPublicListing && !isDemoListing ? "live-property-pill" : "demo-pill"}>
+                {isDemoListing ? "Sample listing · Illustrative only" : isPublicListing ? "PropertyHub listing" : "Sample listing · Illustrative only"}
               </span>
               {isPublicListing && (
                 <div className="customer-modal-actions">
@@ -135,6 +136,9 @@ export default function PropertyDetailsModal({ property, onClose, onFavoriteChan
               {isPublicListing ? (
                 <>
                   {property.description && <p className="modal-property-description">{property.description}</p>}
+                  {isDemoListing && (
+                    <p className="modal-disclaimer">Demo content only. This is not a verified or real property, and its price and availability are illustrative.</p>
+                  )}
                   {viewError && <p className="customer-inline-error" role="status">Property activity could not be recorded: {viewError}</p>}
                   {user?.role !== "owner" && user?.role !== "admin" && (
                     <form className="property-inquiry-form" onSubmit={submitInquiry}>

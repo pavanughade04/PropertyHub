@@ -13,6 +13,7 @@ import adminPropertyRoutes from "./routes/adminPropertyRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import customerRoutes from "./routes/customerRoutes.js";
 import healthRoutes from "./routes/healthRoutes.js";
+import locationRoutes from "./routes/locationRoutes.js";
 import ownerPropertyRoutes from "./routes/ownerPropertyRoutes.js";
 import ownerRoutes from "./routes/ownerRoutes.js";
 import publicPropertyRoutes from "./routes/publicPropertyRoutes.js";
@@ -68,6 +69,7 @@ app.use(session({
   cookie: sessionCookieOptions(isProduction, sameOriginFrontend),
 }));
 app.use("/api/health", healthRoutes);
+app.use("/api/locations", locationRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/customer", customerRoutes);
 app.use("/api/owner", ownerRoutes);

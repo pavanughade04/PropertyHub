@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AuthError } from "../auth/AuthMessage.jsx";
+import PropertyLocationFields from "./PropertyLocationFields.jsx";
 
 const propertyTypes = [
   ["apartment", "Apartment"],
@@ -36,9 +37,13 @@ const initialValues = {
   totalFloors: "",
   address: "",
   locality: "",
+  localityId: "",
   city: "",
+  cityId: "",
   district: "",
+  districtId: "",
   state: "",
+  stateId: "",
   postalCode: "",
   latitude: "",
   longitude: "",
@@ -58,6 +63,10 @@ function getInitialValues(property) {
     floorNumber: property.floorNumber ?? "",
     totalFloors: property.totalFloors ?? "",
     locality: property.locality ?? "",
+    localityId: property.localityId ?? "",
+    cityId: property.cityId ?? "",
+    districtId: property.districtId ?? "",
+    stateId: property.stateId ?? "",
     district: property.district ?? "",
     postalCode: property.postalCode ?? "",
     latitude: property.latitude ?? "",
@@ -88,9 +97,13 @@ function makePayload(values) {
     totalFloors: optionalValue(values.totalFloors),
     address: values.address.trim(),
     locality: optionalValue(values.locality.trim()),
+    localityId: optionalValue(values.localityId),
     city: values.city.trim(),
+    cityId: values.cityId,
     district: optionalValue(values.district.trim()),
+    districtId: optionalValue(values.districtId),
     state: values.state.trim(),
+    stateId: values.stateId,
     postalCode: optionalValue(values.postalCode.trim()),
     latitude: optionalValue(values.latitude),
     longitude: optionalValue(values.longitude),
@@ -193,22 +206,7 @@ export default function PropertyForm({ property, amenities, onSubmit, submitting
           Street address *
           <input name="address" value={values.address} onChange={updateField} maxLength={1000} required />
         </label>
-        <label className="pm-field">
-          Locality
-          <input name="locality" value={values.locality} onChange={updateField} maxLength={160} />
-        </label>
-        <label className="pm-field">
-          District
-          <input name="district" value={values.district} onChange={updateField} maxLength={120} />
-        </label>
-        <label className="pm-field">
-          City *
-          <input name="city" value={values.city} onChange={updateField} maxLength={120} required />
-        </label>
-        <label className="pm-field">
-          State *
-          <input name="state" value={values.state} onChange={updateField} maxLength={120} required />
-        </label>
+        <PropertyLocationFields values={values} setValues={setValues} />
         <label className="pm-field">
           Postal code
           <input name="postalCode" value={values.postalCode} onChange={updateField} maxLength={16} />

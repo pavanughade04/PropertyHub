@@ -7,6 +7,7 @@ import {
 import { Link, useNavigate } from "react-router-dom";
 import PropertyCard from "../components/PropertyCard.jsx";
 import PropertyDetailsModal from "../components/PropertyDetailsModal.jsx";
+import LocationAutocomplete from "../components/LocationAutocomplete.jsx";
 import Reveal from "../components/Reveal.jsx";
 import SectionHeading from "../components/SectionHeading.jsx";
 import { demoProperties, imageUrl, popularCities, propertyCategories } from "../data/marketplace.js";
@@ -50,6 +51,7 @@ function SearchPanel() {
   const reduceMotion = useReducedMotion();
   const [mode, setMode] = useState("buy");
   const [location, setLocation] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState(null);
   const [propertyType, setPropertyType] = useState("");
   const [budget, setBudget] = useState("");
 
@@ -59,7 +61,33 @@ function SearchPanel() {
     if (mode === "buy") params.set("purpose", "sale");
     if (mode === "rent") params.set("purpose", "rent");
     if (mode === "commercial" && !propertyType) params.set("type", "commercial");
-    if (location.trim()) params.set("q", location.trim());
+    if (selectedLocation?.type === "state") {
+      params.set("state_id", selectedLocation.id);
+      params.set("state", selectedLocation.name);
+    } else if (selectedLocation?.type === "district") {
+      params.set("state_id", selectedLocation.stateId);
+      params.set("district_id", selectedLocation.id);
+      params.set("state", selectedLocation.stateName);
+      params.set("district", selectedLocation.name);
+    } else if (selectedLocation?.type === "city") {
+      params.set("state_id", selectedLocation.stateId);
+      params.set("city_id", selectedLocation.id);
+      params.set("state", selectedLocation.stateName);
+      params.set("city", selectedLocation.name);
+    } else if (selectedLocation?.type === "locality") {
+      params.set("state_id", selectedLocation.stateId);
+      params.set("locality", selectedLocation.name);
+      if (selectedLocation.cityId) {
+        params.set("city_id", selectedLocation.cityId);
+        params.set("locality_id", selectedLocation.id);
+        params.set("city", selectedLocation.cityName);
+      } else if (selectedLocation.districtId) {
+        params.set("district_id", selectedLocation.districtId);
+        params.set("district", selectedLocation.districtName);
+      }
+    } else if (location.trim()) {
+      params.set("q", location.trim());
+    }
     if (propertyType) params.set("type", propertyType);
     if (budget) params.set("max_price", budget);
     navigate(`/properties?${params.toString()}`);
@@ -92,15 +120,19 @@ function SearchPanel() {
         ))}
       </div>
       <div className="search-fields">
-        <label className="search-field location-field">
+        <div className="search-field location-field">
           <span><MapPin size={16} /> Location</span>
-          <input
-            aria-label="Search by city or neighbourhood"
+          <LocationAutocomplete
+            ariaLabel="Search by state, district, city or locality"
             value={location}
-            onChange={(event) => setLocation(event.target.value)}
+            onChange={(value) => {
+              setLocation(value);
+              setSelectedLocation(null);
+            }}
+            onSelect={setSelectedLocation}
             placeholder="City, neighbourhood..."
           />
-        </label>
+        </div>
         <label className="search-field">
           <span><Building2 size={16} /> Property type</span>
           <select value={propertyType} onChange={(event) => setPropertyType(event.target.value)}>

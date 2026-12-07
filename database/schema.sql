@@ -1,0 +1,2 @@
+-- Apply the ordered SQL migrations in database/migrations with:
+-- npm run db:migrate --prefix backend

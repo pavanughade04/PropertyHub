@@ -1,0 +1,36 @@
+{
+  "name": "propertyhub-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "start": "node server.js",
+    "db:check": "node utils/checkDatabase.js",
+    "db:migrate": "node utils/migrate.js",
+    "db:seed:amenities": "node scripts/seedAmenities.js",
+    "db:verify:phase4": "node scripts/verifyPhase4.js",
+    "db:verify:phase5": "node scripts/verifyPhase5.js",
+    "db:verify:phase6": "node scripts/verifyPhase6.js",
+    "db:verify:phase7": "node scripts/verifyPhase7.js",
+    "db:verify:phase8": "node scripts/verifyPhase8.js",
+    "db:verify:phase9": "node scripts/verifyPhase9.js",
+    "admin:setup": "node scripts/createAdmin.js",
+    "auth:dev-reset": "node scripts/devResetToken.js"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "connect-pg-simple": "^10.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.7.5",
+    "express-session": "^1.19.0",
+    "express-validator": "^7.3.2",
+    "helmet": "^8.3.0",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.10"
+  }
+}

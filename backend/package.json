@@ -15,6 +15,7 @@
     "db:verify:phase7": "node scripts/verifyPhase7.js",
     "db:verify:phase8": "node scripts/verifyPhase8.js",
     "db:verify:phase9": "node scripts/verifyPhase9.js",
+    "verify:tracking-login": "node scripts/verifyTrackingLogin.js",
     "admin:setup": "node scripts/createAdmin.js",
     "auth:dev-reset": "node scripts/devResetToken.js"
   },

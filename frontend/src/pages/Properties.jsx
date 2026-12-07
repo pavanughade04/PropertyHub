@@ -3,11 +3,12 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowDownUp, ChevronLeft, ChevronRight, MapPin, RotateCcw, Search, SlidersHorizontal,
 } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import PropertyCard from "../components/PropertyCard.jsx";
 import PropertyDetailsModal from "../components/PropertyDetailsModal.jsx";
 import Reveal from "../components/Reveal.jsx";
 import { apiRequest } from "../services/api.js";
+import { buildPropertySearchApiUrl } from "../utils/propertySearchUrl.js";
 
 const defaultFilters = {
   q: "",
@@ -149,8 +150,10 @@ function requestErrorMessage(error) {
 
 export default function Properties() {
   const reduceMotion = useReducedMotion();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const searchString = searchParams.toString();
+  const searchApiUrl = buildPropertySearchApiUrl(location.pathname, searchString);
   const urlFilters = useMemo(() => parseSearchParams(new URLSearchParams(searchString)), [searchString]);
   const [filters, setFilters] = useState(urlFilters);
   const [properties, setProperties] = useState([]);
@@ -175,11 +178,11 @@ export default function Properties() {
   }, [currentHasUnknownParams, filters, searchString, setSearchParams]);
 
   useEffect(() => {
+    if (!searchApiUrl) return undefined;
     const controller = new AbortController();
     setIsLoading(true);
     setError("");
-    const suffix = searchString ? `?${searchString}` : "";
-    apiRequest(`/api/properties${suffix}`, { signal: controller.signal })
+    apiRequest(searchApiUrl, { signal: controller.signal })
       .then((response) => {
         setProperties(response.data.properties);
         setPagination(response.data.pagination);
@@ -194,7 +197,7 @@ export default function Properties() {
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [searchString]);
+  }, [searchApiUrl]);
 
   useEffect(() => {
     const controller = new AbortController();

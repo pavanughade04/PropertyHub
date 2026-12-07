@@ -44,7 +44,13 @@ if (!sessionSecret || sessionSecret.length < 32 || /replace|change.?me|example/i
 }
 
 if (isProduction) app.set("trust proxy", 1);
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      imgSrc: ["'self'", "data:", "https:"],
+    },
+  },
+}));
 app.use(cors({ origin: clientOrigin, credentials: true }));
 app.use(createOriginGuard(clientOrigin, isProduction));
 app.use(express.json({ limit: "10kb" }));
